@@ -1,0 +1,66 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lanternfin Cove — a dusk fishing game</title>
+<style>
+body{margin:0;font-family:Georgia,serif;background:#0b1d2a;color:#f3e9d2;display:flex;flex-direction:column;align-items:center}
+h1{margin:14px 0 2px;font-size:30px;letter-spacing:1px} .sub{opacity:.8;margin-bottom:10px;font-style:italic}
+#wrap{position:relative} canvas{border-radius:14px;box-shadow:0 18px 50px #000a;cursor:pointer;max-width:96vw;height:auto}
+#hud{display:flex;gap:18px;margin:10px;font-size:18px} button{background:#e8a33d;border:0;padding:10px 22px;border-radius:24px;font-size:17px;cursor:pointer;font-family:inherit}
+#msg{min-height:26px;font-size:19px} #log{font-size:15px;opacity:.85;max-width:820px;text-align:center}
+</style></head><body>
+<h1>🏮 Lanternfin Cove</h1><div class="sub">Cast into the dusk. The lanternfish rise when the light is kind.</div>
+<div id="hud"><span>🪙 <b id="coins">0</b></span><span>🎣 Caught <b id="caught">0</b></span><span>🌙 <b id="clock">18:00</b></span><span>🪱 Bait <b id="bait">Glowworm</b></span></div>
+<div id="wrap"><canvas id="c" width="860" height="480"></canvas></div>
+<div id="msg">Click the water to cast. Click again the instant the bobber dives!</div>
+<div><button id="baitBtn">Change bait (10🪙)</button> <button id="rodBtn">Upgrade rod (50🪙)</button></div>
+<div id="log"></div>
+<script>
+const cv=document.getElementById('c'),x=cv.getContext('2d');
+const SPECIES=[
+ {n:'Minnow',e:'🐟',v:3,w:.34,c:'#9fd8e8'},{n:'Perch',e:'🐠',v:8,w:.24,c:'#f2b04e'},
+ {n:'Lanternfin',e:'🏮🐟',v:22,w:.16,c:'#ffd76a'},{n:'Moon Koi',e:'🌙🐠',v:45,w:.10,c:'#f6f0ff'},
+ {n:'Dusk Eel',e:'🐍',v:70,w:.08,c:'#7a5fd0'},{n:'Old Lantern King',e:'👑🐟',v:200,w:.03,c:'#ffdf6b'},
+ {n:'Boot',e:'🥾',v:1,w:.05,c:'#8a6a4a'}];
+const BAITS=[{n:'Glowworm',rare:1},{n:'Moon Moth',rare:1.8},{n:'Star Krill',rare:3}];
+let coins=0,caught=0,rod=1,baitI=0,minute=18*60,state='idle',bob=null,biteAt=0,tension=0,fish=null,ripples=[],stars=[];
+for(let i=0;i<90;i++)stars.push([Math.random()*860,Math.random()*180,Math.random()*1.6+.4]);
+const $=id=>document.getElementById(id);
+function pick(){let pool=SPECIES.map(s=>({...s,w:s.w*(s.v>20?BAITS[baitI].rare:1)}));let t=pool.reduce((a,s)=>a+s.w,0),r=Math.random()*t;
+ for(const s of pool){r-=s.w;if(r<=0)return s}return pool[0]}
+function draw(t){const g=x.createLinearGradient(0,0,0,480);g.addColorStop(0,'#1b2a4a');g.addColorStop(.42,'#7a4a63');g.addColorStop(.55,'#e88a4e');g.addColorStop(.56,'#123a4d');g.addColorStop(1,'#081c2c');
+ x.fillStyle=g;x.fillRect(0,0,860,480);
+ x.fillStyle='#fff';stars.forEach(s=>{x.globalAlpha=.5+.5*Math.sin(t/700+s[0]);x.beginPath();x.arc(s[0],s[1],s[2],0,7);x.fill()});x.globalAlpha=1;
+ x.fillStyle='#ffe9b0';x.beginPath();x.arc(720,86,34,0,7);x.fill();x.fillStyle='#1b2a4a';x.beginPath();x.arc(736,78,30,0,7);x.fill();
+ x.fillStyle='#0a2436';x.beginPath();x.moveTo(0,268);for(let i=0;i<=860;i+=40)x.lineTo(i,262+Math.sin(i/90+t/900)*4);x.lineTo(860,480);x.lineTo(0,480);x.fill();
+ x.strokeStyle='#ffffff33';for(let i=0;i<26;i++){const y=285+i*7;x.beginPath();for(let px=0;px<860;px+=30)x.lineTo(px,y+Math.sin(px/60+t/500+i)*2);x.stroke()}
+ ripples=ripples.filter(r=>t-r.t<1600);ripples.forEach(r=>{x.strokeStyle=`rgba(255,220,150,${1-(t-r.t)/1600})`;x.beginPath();x.ellipse(r.x,r.y,(t-r.t)/9,(t-r.t)/28,0,0,7);x.stroke()});
+ // dock + fisher
+ x.fillStyle='#4a3220';x.fillRect(0,330,190,14);for(let i=0;i<4;i++)x.fillRect(20+i*48,344,10,70);
+ x.font='54px serif';x.fillText('🧑‍🎣',58,332);x.font='30px serif';x.fillText('🏮',128,300+Math.sin(t/600)*3);
+ if(bob){x.strokeStyle='#ffffffaa';x.beginPath();x.moveTo(118,292);x.quadraticCurveTo((118+bob.x)/2,240,bob.x,bob.y);x.stroke();
+  const dip=state==='bite'?10:Math.sin(t/400)*3;x.font='22px serif';x.fillText('🔴',bob.x-11,bob.y+dip);
+  if(state==='fight'){x.fillStyle='#0008';x.fillRect(300,26,260,18);x.fillStyle=tension>80?'#e33':tension>55?'#e8a33d':'#5fd07a';x.fillRect(302,28,256*Math.min(tension,100)/100,14);
+   x.fillStyle='#fff';x.font='15px Georgia';x.fillText('LINE TENSION — click to reel, ease off near red!',300,20);
+   x.font='40px serif';x.fillText(fish.e,bob.x-20,bob.y-16+Math.sin(t/120)*5)}}
+ requestAnimationFrame(draw)}
+requestAnimationFrame(draw);
+setInterval(()=>{minute+=2;if(minute>=24*60)minute=18*60;$('clock').textContent=String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0')},1000);
+cv.onclick=e=>{const r=cv.getBoundingClientRect(),mx=(e.clientX-r.left)*860/r.width,my=(e.clientY-r.top)*480/r.height;
+ if(state==='idle'){if(my<272){$('msg').textContent='Cast into the water, not the sky 🌅';return}
+  bob={x:Math.max(230,mx),y:Math.max(282,my)};state='wait';ripples.push({x:bob.x,y:bob.y,t:performance.now()});
+  biteAt=Date.now()+1200+Math.random()*3500/rod;$('msg').textContent='Waiting… watch the bobber 👀';
+  setTimeout(()=>{if(state==='wait'){state='bite';$('msg').textContent='❗ IT DIVES — CLICK NOW!';ripples.push({x:bob.x,y:bob.y,t:performance.now()});
+   setTimeout(()=>{if(state==='bite'){state='idle';bob=null;$('msg').textContent='Too slow… it slipped away 🌊'}},650+rod*90)}},biteAt-Date.now())}
+ else if(state==='bite'){fish=pick();state='fight';tension=30;$('msg').textContent=`Hooked a ${fish.n}! Reel with clicks — don't snap the line!`}
+ else if(state==='fight'){tension+=14+Math.random()*10;
+  if(tension>=100){state='idle';bob=null;$('msg').textContent='💥 Line snapped! The '+fish.n+' escapes.'}
+  else if(Math.random()<.30+rod*.05){coins+=fish.v;caught++;$('coins').textContent=coins;$('caught').textContent=caught;
+   $('msg').textContent=`${fish.e} Caught a ${fish.n}! +${fish.v}🪙`;
+   $('log').textContent=`Last catch: ${fish.n} worth ${fish.v} coins at ${$('clock').textContent}. Rare fish love rarer bait.`;
+   state='idle';bob=null}}
+ else if(state==='wait'){$('msg').textContent='Shh… not yet 🤫'}};
+setInterval(()=>{if(state==='fight')tension=Math.max(0,tension-6)},300);
+$('baitBtn').onclick=()=>{if(coins<10){$('msg').textContent='Need 10🪙 for better bait';return}coins-=10;baitI=(baitI+1)%BAITS.length;
+ $('coins').textContent=coins;$('bait').textContent=BAITS[baitI].n;$('msg').textContent='Bait: '+BAITS[baitI].n+' — rarer fish bite more often'};
+$('rodBtn').onclick=()=>{if(coins<50){$('msg').textContent='Need 50🪙 for a better rod';return}coins-=50;rod++;
+ $('coins').textContent=coins;$('msg').textContent='Rod upgraded to level '+rod+' 🎣 faster bites, wider strike window'};
+</script></body></html>
