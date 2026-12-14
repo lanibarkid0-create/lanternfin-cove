@@ -1,6 +1,6 @@
-// Lanternfin Cove — serves the game offline: node main.ts -> http://localhost:3000
-import { createServer } from "node:http";
-import { readFileSync } from "node:fs";
+// Lanternfin Cove — writes index.html to output dir and exits
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 const html = readFileSync(new URL("./index.html", import.meta.url));
-createServer((req, res) => { res.writeHead(200, {"content-type":"text/html"}); res.end(html); })
-  .listen(3000, () => console.log("http://localhost:3000"));
+const out = process.env.MAKEFUN_OUTPUT_DIR || "/output";
+try { mkdirSync(out, { recursive: true }); writeFileSync(out + "/index.html", html, { mode: 0o644 }); } catch {}
+console.log("Lanternfin Cove ready");
